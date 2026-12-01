@@ -231,6 +231,14 @@ if "api" in st.query_params and st.query_params.get("api") == "delete":
         st.json({"success": False, "error": "Invalid deletion parameters"})
         st.stop()
 
+def has_new_instalment_schema(sales_list):
+    if not isinstance(sales_list, list) or len(sales_list) == 0:
+        return False
+    return any(
+        isinstance(s, dict) and ("totalAmount" in s or "remainingAmount" in s)
+        for s in sales_list
+    )
+
 # Server-side caching: Fast Supabase cache first (<30ms), fallback to Google Sheets
 @st.cache_data(ttl=2, show_spinner=False)
 def fetch_cached_payload(api_url, token=""):
@@ -250,49 +258,51 @@ def fetch_cached_payload(api_url, token=""):
             if rows and len(rows) > 0 and isinstance(rows[0], dict) and "payload" in rows[0]:
                 payload = rows[0]["payload"]
                 if isinstance(payload, dict) and "sales" in payload and len(payload["sales"]) > 0:
-                    # Validate that cached payload contains the new totalAmount/remainingAmount schema
-                    sales_sample = payload["sales"]
-                    has_new_schema = any(
-                        isinstance(s, dict) and ("totalAmount" in s or "remainingAmount" in s)
-                        for s in sales_sample[-50:]
-                    )
-                    if has_new_schema:
+                    if has_new_instalment_schema(payload["sales"]):
                         return payload
     except Exception:
         pass
 
-    # 2. Fallback to Google Sheets API
-    try:
-        params = {"nocache": "1"}
-        if token:
-            params["token"] = token
-        resp = requests.get(api_url, params=params, timeout=45)
-        if resp.status_code == 200:
-            data = resp.json()
-            if isinstance(data, dict) and "sales" in data:
-                # Backfill Supabase cache asynchronously/immediately
-                try:
-                    fp = f"{len(data.get('sales', []))}_{len(data.get('cpd', []))}_{len(data.get('phleb', []))}"
-                    requests.post(
-                        f"{SUPABASE_URL}/rest/v1/dashboard_cache",
-                        headers={
-                            "apikey": SUPABASE_ANON_KEY,
-                            "Authorization": f"Bearer {SUPABASE_ANON_KEY}",
-                            "Content-Type": "application/json",
-                            "Prefer": "resolution=merge-duplicates"
-                        },
-                        json={
-                            "id": "latest",
-                            "payload": data,
-                            "fingerprint": fp
-                        },
-                        timeout=2.5
-                    )
-                except Exception:
-                    pass
-                return data
-    except Exception:
-        pass
+    # 2. Fallback to Google Sheets API (try configured URL, then DEFAULT_API_URL if stale schema)
+    urls_to_try = [api_url]
+    if api_url != DEFAULT_API_URL:
+        urls_to_try.append(DEFAULT_API_URL)
+
+    for target_url in urls_to_try:
+        try:
+            params = {"nocache": "1"}
+            if token:
+                params["token"] = token
+            resp = requests.get(target_url, params=params, timeout=45)
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, dict) and "sales" in data:
+                    if not has_new_instalment_schema(data["sales"]) and target_url != DEFAULT_API_URL:
+                        continue
+                    # Backfill Supabase cache only when instalment schema is present
+                    if has_new_instalment_schema(data["sales"]):
+                        try:
+                            fp = f"{len(data.get('sales', []))}_{len(data.get('cpd', []))}_{len(data.get('phleb', []))}"
+                            requests.post(
+                                f"{SUPABASE_URL}/rest/v1/dashboard_cache",
+                                headers={
+                                    "apikey": SUPABASE_ANON_KEY,
+                                    "Authorization": f"Bearer {SUPABASE_ANON_KEY}",
+                                    "Content-Type": "application/json",
+                                    "Prefer": "resolution=merge-duplicates"
+                                },
+                                json={
+                                    "id": "latest",
+                                    "payload": data,
+                                    "fingerprint": fp
+                                },
+                                timeout=2.5
+                            )
+                        except Exception:
+                            pass
+                    return data
+        except Exception:
+            pass
     return None
 
 # -----------------------------------------------------------------------------

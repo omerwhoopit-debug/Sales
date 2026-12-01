@@ -93,6 +93,12 @@ function getActiveSheetApiUrl(){
 }
 
 const SHEET_API_URL = getActiveSheetApiUrl();
+let _activeSheetApiUrl = SHEET_API_URL;
+
+function hasNewInstalmentSchema(arr) {
+  if(!Array.isArray(arr) || arr.length === 0) return false;
+  return arr.some(r => r && (r.remainingAmount !== undefined || r.totalAmount !== undefined));
+}
 
 window.forceSyncNewApi = function(){
   const url = DEFAULT_SHEET_API_URL;
@@ -202,6 +208,17 @@ async function loadData(isSilent = false){
       _lastFetchTimestamp = Date.now();
       try{
         if(!data || !Array.isArray(data.sales)) throw new Error('Unexpected response shape');
+
+        const validSchema = hasNewInstalmentSchema(data.sales);
+        if(!validSchema && _activeSheetApiUrl !== DEFAULT_SHEET_API_URL){
+          console.warn('Stale API schema detected from', _activeSheetApiUrl, '— falling back to DEFAULT_SHEET_API_URL');
+          _activeSheetApiUrl = DEFAULT_SHEET_API_URL;
+          window.SHEET_API_URL = DEFAULT_SHEET_API_URL;
+          try { localStorage.removeItem('CUSTOM_SHEET_API_URL'); } catch(e){}
+          cleanup();
+          loadData(isSilent).then(resolve);
+          return;
+        }
         
         const currentFingerprint = computeDataFingerprint(data.sales, data.cpd, data.phleb);
         RAW_DATA = sanitizeAndDeduplicateSales(data.sales);
@@ -211,8 +228,8 @@ async function loadData(isSilent = false){
         if(!_hasLoadedOnce){
           _hasLoadedOnce = true;
           _lastDataFingerprint = currentFingerprint;
-          // Backfill Supabase cache with initial data
-          if(typeof SupabaseService !== 'undefined'){
+          // Backfill Supabase cache with initial data (only if instalment schema is present)
+          if(validSchema && typeof SupabaseService !== 'undefined'){
             const sbClient = SupabaseService.getClient();
             if(sbClient){
               sbClient.from('dashboard_cache').upsert({
@@ -234,8 +251,8 @@ async function loadData(isSilent = false){
             const lastDate = RAW_DATA.length ? (RAW_DATA.map(r=>r.date).sort().slice(-1)[0]) : null;
             if(el) el.textContent = lastDate ? (RAW_DATA.length + ' orders · Synced just now') : 'No data available';
           } else {
-            // Sheet data changed: Update Supabase cache in the background (admin or initial load)
-            if(typeof SupabaseService !== 'undefined'){
+            // Sheet data changed: Update Supabase cache in the background (admin or initial load, only if valid schema)
+            if(validSchema && typeof SupabaseService !== 'undefined'){
               const sbClient = SupabaseService.getClient();
               const curUser = typeof AuthService !== 'undefined' ? AuthService.getCurrentUser() : null;
               if(sbClient && (!curUser || curUser.role === 'admin')){
@@ -279,7 +296,7 @@ async function loadData(isSilent = false){
       }
     };
 
-    const activeApiUrl = getActiveSheetApiUrl();
+    const activeApiUrl = _activeSheetApiUrl || getActiveSheetApiUrl();
     const sep = activeApiUrl.includes('?') ? '&' : '?';
     scriptEl = document.createElement('script');
     scriptEl.src = activeApiUrl + sep + 'callback=' + callbackName + '&nocache=1&t=' + Date.now();
@@ -3564,11 +3581,6 @@ const AuthService = (function(){
   async function startDataSync(){
     if(_activeSyncInterval) clearInterval(_activeSyncInterval);
     if(!_hasLoadedOnce){
-      const hasNewInstalmentSchema = (arr) => {
-        if(!Array.isArray(arr) || arr.length === 0) return false;
-        return arr.some(r => r && (r.remainingAmount !== undefined || r.totalAmount !== undefined));
-      };
-
       if(window.INITIAL_DATA && Array.isArray(window.INITIAL_DATA.sales) && window.INITIAL_DATA.sales.length > 0 && hasNewInstalmentSchema(window.INITIAL_DATA.sales)){
         RAW_DATA = sanitizeAndDeduplicateSales(window.INITIAL_DATA.sales);
         CPD_DATA = sanitizeAndDeduplicateCpd(Array.isArray(window.INITIAL_DATA.cpd) ? window.INITIAL_DATA.cpd : []);
