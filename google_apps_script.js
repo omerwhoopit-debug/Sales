@@ -46,28 +46,33 @@ function findCol(header, matchers) {
   return -1;
 }
 
-// Strict DD/MM/YYYY Date Normalizer (ignores Google Sheet MM/DD/YYYY formatting)
+// Strict DD/MM/YYYY Date Normalizer (respects tab month for Google Sheet Date objects)
 function parseRowDate(dateVal, knownMonthIdx, knownYear) {
   if (!dateVal) return "";
 
   // Case 1: Date object parsed by Google Sheets (in MM/DD/YYYY sheet locale)
-  // Example: typing "01/12/2026" (1 Dec) is stored by MM/DD/YYYY sheet as Jan 12 (m=0, d=12).
-  // Taking it strictly as DD/MM/YYYY means: m+1 is Day (01), d is Month (12).
   if (Object.prototype.toString.call(dateVal) === "[object Date]") {
     var d = dateVal.getDate();
     var m = dateVal.getMonth() + 1; // 1-indexed
     var y = dateVal.getFullYear();
 
     var finalYear = (y >= 2000) ? y : knownYear;
+    var tabMonth = knownMonthIdx + 1;
     var finalDay, finalMonth;
 
-    if (d <= 12) {
-      // Sheet parsed first part as Month (m) and second part as Day (d);
-      // interpret strictly as DD/MM/YYYY: first part = Day, second part = Month.
+    if (m === tabMonth) {
+      // Date object's month already matches the tab's month (e.g. Jan-2026 tab, 12 Jan 2026)
+      finalDay = d;
+      finalMonth = m;
+    } else if (d === tabMonth && m <= 31) {
+      // MM/DD/YYYY sheet swapped Day & Month (e.g. "01/12/2026" on Dec-2026 tab -> Jan 12)
+      finalDay = m;
+      finalMonth = d;
+    } else if (d <= 12) {
+      // Strict DD/MM/YYYY for ambiguous Date objects
       finalDay = m;
       finalMonth = d;
     } else {
-      // d > 12 cannot be a month, so d is already the day
       finalDay = d;
       finalMonth = m;
     }
@@ -86,26 +91,28 @@ function parseRowDate(dateVal, knownMonthIdx, knownYear) {
     var p0 = parseInt(parts[0], 10);
     var p1 = parseInt(parts[1], 10);
     var p2 = parseInt(parts[2], 10);
+    if (isNaN(p0) || isNaN(p1) || isNaN(p2)) return "";
 
     if (parts[0].length === 4) {
-      // YYYY-MM-DD / YYYY/MM/DD
+      if (p1 < 1 || p1 > 12 || p2 < 1 || p2 > 31) return "";
       return p0 + "-" + String(p1).padStart(2, "0") + "-" + String(p2).padStart(2, "0");
     }
 
+    if (p1 < 1 || p1 > 12 || p0 < 1 || p0 > 31) return "";
     var yr = (p2 >= 2000) ? p2 : (p2 < 100 ? 2000 + p2 : knownYear);
     // Strict DD/MM/YYYY: parts[0] = Day, parts[1] = Month
     return yr + "-" + String(p1).padStart(2, "0") + "-" + String(p0).padStart(2, "0");
   }
 
-  var numMatch = str.match(/\d+/);
-  if (numMatch) {
-    var dayNum = parseInt(numMatch[0], 10);
+  // Only treat pure numeric day values (1..31) as day of tab's month; ignore text like "FB sales." or "g"
+  if (/^\d{1,2}$/.test(str)) {
+    var dayNum = parseInt(str, 10);
     if (dayNum >= 1 && dayNum <= 31) {
       return knownYear + "-" + String(knownMonthIdx + 1).padStart(2, "0") + "-" + String(dayNum).padStart(2, "0");
     }
   }
 
-  return str;
+  return "";
 }
 
 function doGet(e) {
@@ -228,6 +235,7 @@ function doGet(e) {
         if (!rawDate && !orderStr && !nameStr) continue;
 
         var dateStr = parseRowDate(rawDate, tabMonthIdx, year);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
         var phoneStr = col.phone >= 0 ? String(row[col.phone] || "").trim() : "";
         var courseStr = col.course >= 0 ? String(row[col.course] || "").trim() : "";
         var collegeStr = col.college >= 0 ? String(row[col.college] || "").trim() : "";
@@ -282,6 +290,7 @@ function doGet(e) {
           var cpdCollege = row1[cpdCollegeIdx];
           if (!cpdDateVal && (cpdCount === "" || cpdCount === null || cpdCount === undefined)) continue;
           var cpdDateStr = parseRowDate(cpdDateVal, tabMonthIdx, year);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(cpdDateStr)) continue;
           var cpdCollegeStr = String(cpdCollege || "").trim();
           var cpdKey = cpdDateStr + "|" + cpdCollegeStr;
           if (seenCpdInTab[cpdKey]) continue;
@@ -312,8 +321,11 @@ function doGet(e) {
           var p2 = p2Match ? parseInt(p2Match[1], 10) : 0;
           var note = pText.replace(/p\s*1\s*\d+/i, "").replace(/p\s*2\s*\d+/i, "").replace(/[()]/g, "").trim();
 
+          var pDateStr = parseRowDate(pDateVal, tabMonthIdx, year);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(pDateStr)) continue;
+
           phlebRows.push({
-            date: parseRowDate(pDateVal, tabMonthIdx, year),
+            date: pDateStr,
             p1: p1,
             p2: p2,
             orders: pOrderText.split(/\s+/).filter(Boolean),

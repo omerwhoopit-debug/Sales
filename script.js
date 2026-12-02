@@ -12,7 +12,7 @@ function sanitizeSales(rows) {
   if (!Array.isArray(rows)) return [];
   const clean = [];
   for (const r of rows) {
-    if (!r) continue;
+    if (!r || !r.date || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date).trim())) continue;
     const course = (r.course || '').trim();
     const college = (r.college || '').trim();
 
@@ -65,7 +65,7 @@ function sanitizeAndDeduplicateCpd(rows) {
   const seen = new Set();
   const clean = [];
   for (const r of rows) {
-    if (!r || !r.date) continue;
+    if (!r || !r.date || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date).trim())) continue;
     const key = (r.date || '').trim() + '|' + (r.college || '').trim();
     if (!seen.has(key)) {
       seen.add(key);
@@ -647,7 +647,7 @@ function populateFilterOptions(preserveExisting = false){
     document.getElementById('fDateTo').max = dates[dates.length-1];
   }
 
-  const monthKeys = [...new Set(RAW_DATA.map(r=>r.date.slice(0,7)))].sort();
+  const monthKeys = [...new Set(RAW_DATA.map(r=>String(r.date||'').slice(0,7)).filter(mk=>/^\d{4}-\d{2}$/.test(mk)))].sort();
   const monthSelect = document.getElementById('monthSelect');
   monthSelect.innerHTML = '';
   monthKeys.forEach(mk=>{
@@ -2505,7 +2505,7 @@ function renderMonthlyComparison(targetMonthKey){
   const modal = document.getElementById('monthlyComparisonModal');
   if(!modal) return;
 
-  const monthKeys = [...new Set(RAW_DATA.map(r=>r.date.slice(0,7)))].sort();
+  const monthKeys = [...new Set(RAW_DATA.map(r=>String(r.date||'').slice(0,7)).filter(mk=>/^\d{4}-\d{2}$/.test(mk)))].sort();
   if(!monthKeys.length) return;
 
   const sel = document.getElementById('monthlyCompareSelect');
