@@ -46,32 +46,36 @@ function findCol(header, matchers) {
   return -1;
 }
 
-// Robust Date Normalizer (Handles locale swaps, date objects, and strings)
+// Strict DD/MM/YYYY Date Normalizer (ignores Google Sheet MM/DD/YYYY formatting)
 function parseRowDate(dateVal, knownMonthIdx, knownYear) {
   if (!dateVal) return "";
-  
-  // Case 1: Date object from Google Sheets
+
+  // Case 1: Date object parsed by Google Sheets (in MM/DD/YYYY sheet locale)
+  // Example: typing "01/12/2026" (1 Dec) is stored by MM/DD/YYYY sheet as Jan 12 (m=0, d=12).
+  // Taking it strictly as DD/MM/YYYY means: m+1 is Day (01), d is Month (12).
   if (Object.prototype.toString.call(dateVal) === "[object Date]") {
     var d = dateVal.getDate();
-    var m = dateVal.getMonth(); // 0-indexed
+    var m = dateVal.getMonth() + 1; // 1-indexed
     var y = dateVal.getFullYear();
-    
-    var finalDay = d;
-    var finalMonth = m;
-    var finalYear = (y >= 2020) ? y : knownYear;
 
-    if (m !== knownMonthIdx && (d - 1) === knownMonthIdx && m + 1 <= 31) {
-      finalMonth = knownMonthIdx;
-      finalDay = m + 1;
-    } else if (m === knownMonthIdx) {
+    var finalYear = (y >= 2000) ? y : knownYear;
+    var finalDay, finalMonth;
+
+    if (d <= 12) {
+      // Sheet parsed first part as Month (m) and second part as Day (d);
+      // interpret strictly as DD/MM/YYYY: first part = Day, second part = Month.
+      finalDay = m;
+      finalMonth = d;
+    } else {
+      // d > 12 cannot be a month, so d is already the day
       finalDay = d;
       finalMonth = m;
     }
 
-    return finalYear + "-" + String(finalMonth + 1).padStart(2, "0") + "-" + String(finalDay).padStart(2, "0");
+    return finalYear + "-" + String(finalMonth).padStart(2, "0") + "-" + String(finalDay).padStart(2, "0");
   }
 
-  // Case 2: String representation
+  // Case 2: String representation — strictly DD/MM/YYYY (or DD/MM/YY)
   var str = String(dateVal).trim();
   if (!str) return "";
 
@@ -82,20 +86,15 @@ function parseRowDate(dateVal, knownMonthIdx, knownYear) {
     var p0 = parseInt(parts[0], 10);
     var p1 = parseInt(parts[1], 10);
     var p2 = parseInt(parts[2], 10);
-    var yr = (p2 >= 2020) ? p2 : (p2 < 100 ? 2000 + p2 : knownYear);
 
-    if (p0 > 12) {
-      return yr + "-" + String(p1).padStart(2, "0") + "-" + String(p0).padStart(2, "0");
-    } else if (p1 > 12) {
-      return yr + "-" + String(p0).padStart(2, "0") + "-" + String(p1).padStart(2, "0");
-    } else {
-      if (p1 - 1 === knownMonthIdx) {
-        return yr + "-" + String(p1).padStart(2, "0") + "-" + String(p0).padStart(2, "0");
-      } else if (p0 - 1 === knownMonthIdx) {
-        return yr + "-" + String(p0).padStart(2, "0") + "-" + String(p1).padStart(2, "0");
-      }
-      return yr + "-" + String(p1).padStart(2, "0") + "-" + String(p0).padStart(2, "0");
+    if (parts[0].length === 4) {
+      // YYYY-MM-DD / YYYY/MM/DD
+      return p0 + "-" + String(p1).padStart(2, "0") + "-" + String(p2).padStart(2, "0");
     }
+
+    var yr = (p2 >= 2000) ? p2 : (p2 < 100 ? 2000 + p2 : knownYear);
+    // Strict DD/MM/YYYY: parts[0] = Day, parts[1] = Month
+    return yr + "-" + String(p1).padStart(2, "0") + "-" + String(p0).padStart(2, "0");
   }
 
   var numMatch = str.match(/\d+/);
