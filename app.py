@@ -67,7 +67,7 @@ st.markdown("""
 # -----------------------------------------------------------------------------
 # 3. Secret Resolution & Server-Side Fast Caching
 # -----------------------------------------------------------------------------
-DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbx1vCP09QjIYs63z_ylz3SAQRZvPS4_xW_q5iwGPAfNrJP66DLMHxIt5lvwx-CPY6Mlog/exec"
+DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbxfcssknDt7ijPwRbfd8IYm8PD5AA8BOoYzFIec1ImvsogpgLjBtogIUOonWyn_SqQ31g/exec"
 DEPRECATED_API_URL = "AKfycbxObkoC7UcYGOs1dy4cAMYXbxCeCGadqsL1aBmhAFyz6RhlM5XruRIksrpAiW_8lkcD"
 
 def get_secret(key, default=""):

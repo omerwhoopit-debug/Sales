@@ -77,7 +77,7 @@ function sanitizeAndDeduplicateCpd(rows) {
 
 // ---------------- Live data sync (Google Sheet via Apps Script) ----------------
 const DEPRECATED_SHEET_API_URL = "AKfycbxObkoC7UcYGOs1dy4cAMYXbxCeCGadqsL1aBmhAFyz6RhlM5XruRIksrpAiW_8lkcD";
-const DEFAULT_SHEET_API_URL = "https://script.google.com/macros/s/AKfycbx1vCP09QjIYs63z_ylz3SAQRZvPS4_xW_q5iwGPAfNrJP66DLMHxIt5lvwx-CPY6Mlog/exec";
+const DEFAULT_SHEET_API_URL = "https://script.google.com/macros/s/AKfycbxfcssknDt7ijPwRbfd8IYm8PD5AA8BOoYzFIec1ImvsogpgLjBtogIUOonWyn_SqQ31g/exec";
 
 function getActiveSheetApiUrl(){
   try {
